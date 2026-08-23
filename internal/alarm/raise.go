@@ -8,7 +8,10 @@ import (
 )
 
 // Raise creates a triggered alarm, links the recording window and optionally
-// captures a still.
+// captures a still. The still is captured and fully durable on disk before the
+// alarm is marked as carrying a snapshot: if the capture fails (quota, I/O, or
+// an empty payload) the alarm is still raised but left unflagged, so a later
+// capture can be attached rather than silently reporting a missing image.
 func (r *Registry) Raise(cameraID, channelCode string, at time.Time, saver *snapshot.Saver, still []byte) (*Alarm, error) {
 	alarmValue := NewAlarm(cameraID, channelCode, at)
 	window, err := r.WindowRefs(cameraID, at)
@@ -17,8 +20,8 @@ func (r *Registry) Raise(cameraID, channelCode string, at time.Time, saver *snap
 	}
 	alarmValue.Window = window
 	if len(still) > 0 && saver != nil {
-		snap, _ := saver.Save(alarmValue.ID, cameraID, at, still)
-		if snap != nil {
+		snap, snapErr := saver.Save(alarmValue.ID, cameraID, at, still)
+		if snap != nil && snapErr == nil && snap.Path != "" {
 			alarmValue.SnapshotID = snap.ID
 		}
 	}

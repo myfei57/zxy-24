@@ -23,13 +23,17 @@ func NewSaver(dir string) *Saver {
 	return &Saver{root: dir}
 }
 
-// Save persists a still and returns its record.
+// Save persists a still and returns its record. The returned record is only
+// non-nil when the file is fully durable on disk (synced, renamed, and its
+// metadata written); any failure — quota, I/O, or otherwise — returns a nil
+// record and an error, so callers can distinguish a real capture from a
+// dropped one and never attach a non-existent still to an alarm.
 func (s *Saver) Save(alarmID, cameraID string, at time.Time, data []byte) (*Snapshot, error) {
 	if len(data) == 0 {
 		return nil, ErrNoPayload
 	}
 	if s.quota > 0 && int64(len(data)) > s.quota {
-		return NewSnapshot(alarmID, cameraID, at, len(data), ""), nil
+		return nil, ErrQuota
 	}
 	if err := os.MkdirAll(s.root, 0o755); err != nil {
 		return nil, err
