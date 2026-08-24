@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"videosentry/internal/index"
-	"videosentry/internal/segment"
 )
 
 // ScanResult summarizes one retention pass.
@@ -16,23 +15,23 @@ type ScanResult struct {
 
 // Scan returns the segments eligible for deletion.
 func (rt *Retention) Scan(now time.Time) ([]index.Entry, error) {
-	// The scan enumerates every recording file on disk and judges it against
-	// a snapshot of the index taken before the pass.
+	// Candidates come from the index snapshot, not from disk: only sealed and
+	// registered segments are indexed, so an open segment still being recorded
+	// can never become a candidate and get deleted out from under the writer.
+	// The snapshot is a consistent view of exactly the segments retention is
+	// permitted to touch.
 	snapshot := rt.index.Snapshot()
 	var candidates []index.Entry
-	files, err := rt.store.ListAll()
-	if err != nil {
-		return nil, err
-	}
-	for _, seg := range files {
-		e := segment.ToEntry(&seg)
-		if !snapshot.IsExpired(e, now, rt.policy.MaxAge) {
-			continue
+	for _, cameraID := range snapshot.Cameras() {
+		for _, e := range snapshot.Live(cameraID) {
+			if !snapshot.IsExpired(e, now, rt.policy.MaxAge) {
+				continue
+			}
+			if rt.playback.References(e.CameraID, e.Seq) {
+				continue
+			}
+			candidates = append(candidates, e)
 		}
-		if rt.playback.References(e.CameraID, e.Seq) {
-			continue
-		}
-		candidates = append(candidates, e)
 	}
 	return candidates, nil
 }
