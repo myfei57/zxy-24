@@ -30,9 +30,17 @@ func NewFinalizer(store *Store, idx *index.Index, ledger DurationLedger) *Finali
 }
 
 // Finalize seals one segment and registers it in the index.
+//
+// The recording file is made durable before any sealed marker is written or
+// the segment is advertised in the index. If durability fails the segment is
+// left unsealed, so playback never indexes a sealed segment whose recording
+// file is absent or incomplete.
 func (f *Finalizer) Finalize(seg *Segment) (*Segment, error) {
 	if seg.IsSealed() {
 		return seg, nil
+	}
+	if err := f.store.Durable(seg); err != nil {
+		return seg, err
 	}
 	if err := seg.MarkSealed(time.Now().UTC()); err != nil {
 		return seg, err
@@ -43,7 +51,6 @@ func (f *Finalizer) Finalize(seg *Segment) (*Segment, error) {
 	if err := f.index.Register(ToEntry(seg)); err != nil {
 		return seg, err
 	}
-	_ = f.store.Durable(seg)
 	if f.stats != nil {
 		f.stats.AddSealed(seg.CameraID, int64(seg.Duration().Seconds()))
 	}

@@ -117,12 +117,15 @@ func (s *Store) Append(seg *Segment, data []byte) error {
 	return s.meta.Write(seg)
 }
 
-// Durable fsyncs the recording file so its bytes survive a crash.
+// Durable ensures the recording file exists on disk and fsyncs it so its
+// bytes survive a crash. A segment that never had bytes appended has no file
+// yet; Durable creates an empty one so sealing never advertises a segment
+// whose file is absent.
 func (s *Store) Durable(seg *Segment) error {
 	if s.quota > 0 && seg.Size > s.quota {
 		return ErrQuota
 	}
-	f, err := os.OpenFile(seg.Path, os.O_WRONLY, 0)
+	f, err := os.OpenFile(seg.Path, os.O_WRONLY|os.O_CREATE, 0o644)
 	if err != nil {
 		return err
 	}
